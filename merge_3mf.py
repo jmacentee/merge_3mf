@@ -550,27 +550,57 @@ def merge(input_a, input_b, output):
     files[MODEL_SETTINGS] = combine_metadata(projects, maps)
     report = format_filament_report(settings, output, ET.fromstring(files[MODEL_SETTINGS]))
     cuts = ET.Element("objects")
+    cut_files = [ET.fromstring(project.files["Metadata/cut_information.xml"])
+                 if "Metadata/cut_information.xml" in project.files else ET.Element("objects")
+                 for project in projects]
+    source_group_ids = []
+    for cut in cut_files:
+        require(cut.tag == "objects", "Unsupported cut-information root")
+        groups = set()
+        for obj in cut:
+            for cut_id in obj.findall("cut_id"):
+                group_id = int(cut_id.get("id", "0"))
+                require(group_id >= 0, "Invalid cut-group ID")
+                if group_id:
+                    groups.add(group_id)
+        source_group_ids.append(groups)
+    reserved = source_group_ids[0] | source_group_ids[1]
+    replacement = {}
+    next_group = 1
+    for group_id in sorted(source_group_ids[0] & source_group_ids[1]):
+        while next_group in reserved:
+            next_group += 1
+        replacement[group_id] = next_group
+        reserved.add(next_group)
     object_offset = 0
-    for project in projects:
+    for source, project in enumerate(projects):
         build = project.models[ROOT_MODEL].find("{%s}build" % CORE)
         object_order = []
         for item in build.findall("{%s}item" % CORE):
             key = project.target(ROOT_MODEL, item)
             if key not in object_order:
                 object_order.append(key)
-        if "Metadata/cut_information.xml" in project.files:
-            cut = ET.fromstring(project.files["Metadata/cut_information.xml"])
-            seen = set()
-            for obj in cut:
-                require(all(int(c.get("connectors_cnt", "0")) == 0 for c in obj.findall("cut_id")),
-                        "Models with cut connectors are not supported")
-                require(obj.tag == "object", "Unsupported cut-information element")
-                index = int(obj.get("id", "0"))
-                require(1 <= index <= len(object_order) and index not in seen,
-                        "Invalid cut-information object index in %s: %s" % (project.path, obj.get("id")))
-                seen.add(index)
-                obj.set("id", str(object_offset + index))
-                cuts.append(obj)
+        seen = set()
+        for obj in cut_files[source]:
+            require(obj.tag == "object", "Unsupported cut-information element")
+            index = int(obj.get("id", "0"))
+            require(1 <= index <= len(object_order) and index not in seen,
+                    "Invalid cut-information object index in %s: %s" % (project.path, obj.get("id")))
+            seen.add(index)
+            for cut_id in obj.findall("cut_id"):
+                old_group = int(cut_id.get("id", "0"))
+                if source == 1 and old_group in replacement:
+                    cut_id.set("id", str(replacement[old_group]))
+            connectors = obj.findall("./connectors/connector")
+            if connectors:
+                volume_count = len(project.leaves(object_order[index - 1]))
+                for connector in connectors:
+                    volume = int(connector.get("volume_id", "-1"))
+                    require(0 <= volume < volume_count,
+                            "Invalid cut connector volume index in %s, object %d: %s" %
+                            (project.path, index, connector.get("volume_id")))
+            obj.set("id", str(object_offset + index))
+            cuts.append(obj)
         object_offset += len(object_order)
     files["Metadata/cut_information.xml"] = xml_bytes(cuts)
     submodels = [name for name in files if name.endswith(".model") and name != ROOT_MODEL]

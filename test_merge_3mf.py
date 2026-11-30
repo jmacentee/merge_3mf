@@ -289,6 +289,41 @@ class MergeTests(unittest.TestCase):
             self.merge()
         self.assertFalse(self.out.exists())
 
+    def test_cut_connectors_preserved_and_cut_groups_separated(self):
+        for path, label in ((self.a, "A"), (self.b, "B")):
+            write_project(path, ["R", "G"], ["0", "0"], ["", ""], ["", ""], label)
+            update_project(path, {"Metadata/cut_information.xml":
+                b'<objects><object id="1"><cut_id id="273" check_sum="3" connectors_cnt="1"/>'
+                b'<connectors><connector volume_id="0" type="1" radius="7.5" height="18.9" '
+                b'r_tolerance="0.1" h_tolerance="0.1"/></connectors></object></objects>'})
+        self.merge()
+        with zipfile.ZipFile(self.out) as archive:
+            cuts = ET.fromstring(archive.read("Metadata/cut_information.xml"))
+        self.assertEqual([obj.get("id") for obj in cuts], ["1", "2"])
+        self.assertEqual([obj.find("cut_id").get("id") for obj in cuts], ["273", "1"])
+        for obj in cuts:
+            self.assertEqual(obj.find("cut_id").get("check_sum"), "3")
+            self.assertEqual(obj.find("cut_id").get("connectors_cnt"), "1")
+            self.assertEqual(obj.find("./connectors/connector").attrib, {
+                "volume_id": "0", "type": "1", "radius": "7.5", "height": "18.9",
+                "r_tolerance": "0.1", "h_tolerance": "0.1"})
+        second = self.base / "three.3mf"
+        with contextlib.redirect_stdout(io.StringIO()):
+            merger.merge(self.out, self.b, second)
+        with zipfile.ZipFile(second) as archive:
+            cuts = ET.fromstring(archive.read("Metadata/cut_information.xml"))
+        self.assertEqual([obj.find("cut_id").get("id") for obj in cuts], ["273", "1", "2"])
+
+    def test_rejects_out_of_range_connector_volume(self):
+        for path, label in ((self.a, "A"), (self.b, "B")):
+            write_project(path, ["R", "G"], ["0", "0"], ["", ""], ["", ""], label)
+        update_project(self.a, {"Metadata/cut_information.xml":
+            b'<objects><object id="1"><cut_id id="0" check_sum="1" connectors_cnt="0"/>'
+            b'<connectors><connector volume_id="1" type="1"/></connectors></object></objects>'})
+        with self.assertRaisesRegex(ValueError, "Invalid cut connector volume index"):
+            self.merge()
+        self.assertFalse(self.out.exists())
+
     def test_rejects_invalid_inputs_without_creating_output(self):
         write_project(self.a, ["R", "G"], ["0", "0"], ["", ""], ["", ""], "A")
         write_project(self.b, ["C", "mixB"], ["0", "1"], ["", "0,1"], ["", "0.5,0.5"], "B")

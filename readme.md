@@ -144,6 +144,9 @@ remapped as well. No manual repainting should be needed.
   **Models may overlap.** Fix placement yourself in Bambu Studio.
 - Object and mesh IDs are made globally unique, including across subfiles, to
   avoid Bambu Studio's shared-mesh cache reusing the wrong model.
+- Cut connector metadata and volume indices are retained. Cut-group IDs that
+  collide between projects are separated, keeping each project's related parts
+  together. Inspect connectors and cut parts in Bambu Studio before printing.
 - Conflicting file paths and UUIDs are separated. Input B's extra files are
   placed under a unique `inputB` prefix inside the ZIP.
 - Plates at the same position in the two projects' plate lists are combined.
@@ -179,8 +182,8 @@ are supported. Both projects must use millimeter units.
 
 It rejects unsupported material/texture resources, cyclic or unresolved
 components, ambiguous part references, invalid recipes, and palettes exceeding
-127 slots. It also rejects cut connectors and recognized layer-specific
-settings/G-code metadata, which need their own specialized remapping. Different
+127 slots. It also rejects recognized layer-specific settings/G-code metadata,
+which need their own specialized remapping. Different
 slicer versions may use incompatible settings layouts; the script stops rather
 than guessing how to combine them. Keep original files and inspect any unfamiliar
 project features carefully.
